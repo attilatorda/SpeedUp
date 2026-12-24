@@ -7,6 +7,7 @@ Data collected on 2026-12-24. Replaces `safearg-plan.md`.
 **What changed from the first plan**
 
 - Four settings are now mandatory in every call (section 7).
+- An optional filter limits which characters filenames may contain (section 7).
 - A bad filename can stop the job or be skipped; the caller must say which.
 - The first commands to support were chosen from the evidence below.
 
@@ -248,12 +249,36 @@ can be added in a later rules version.
   that combination.
 - A name that merely looks like an option is not bad. It gets `./` and is used.
 
+### Name filter (optional)
+
+`--names` sets which characters a filename may contain. A name that fails is a bad
+name, so `--on-bad` decides what happens.
+
+| Level | Allows |
+|---|---|
+| `any` | Every name the system allows |
+| `text` (default) | Valid UTF-8 without control characters (newline, tab, terminal codes), invisible characters or text-direction controls |
+| `portable` | Only `A-Z a-z 0-9 . _ -` |
+
+This adds a second layer where `./` does not help. `text` blocks the multi-line
+names behind CVE-2022-1271, and `portable` also blocks shell characters, as in
+CVE-2026-130335. It does not make those commands safe in general.
+
+- It checks every part of an `env:` or `stdin0` path, and the parts of a path
+  that a `glob:` pattern filled in. Text typed by the admin is not checked.
+- `text` allows accents, other alphabets, emoji and spaces. Some emoji and
+  scripts need invisible joining characters, so the exact list must be tested
+  with real names and then fixed as part of rules version 1.
+- It does not detect look-alike letters, such as Latin and Cyrillic `a`.
+- There is no length setting. Systems already limit names, usually to 255 bytes,
+  and a second limit would mostly reject valid files.
+
 ## 8. Design
 
 ### Placeholders
 
 ```
-safearg SETTINGS [--root DIR] [--dry-run] NAME=SOURCE... -- COMMAND [ARG | {NAME}]...
+safearg SETTINGS [--names LEVEL] [--root DIR] [--dry-run] NAME=SOURCE... -- COMMAND [ARG | {NAME}]...
 ```
 
 | Source | Meaning | Version |
@@ -274,7 +299,7 @@ safearg SETTINGS [--root DIR] [--dry-run] NAME=SOURCE... -- COMMAND [ARG | {NAME
    literal `{print}`.
 5. Paths from `env:` and `stdin0` must resolve, symlinks included, to somewhere
    inside `--root` (default: the current folder). Otherwise the name is bad.
-6. An empty name or missing file is a bad name. No matches or an unset variable
+6. An empty name, a missing file or a name that fails `--names` is a bad name. No matches or an unset variable
    is an error.
 7. Patterns skip hidden files unless they start with a dot. Matches are sorted by
    byte value.
@@ -326,7 +351,7 @@ Other commands still run, but the project makes no claim about them. Keep `env`,
 ## 10. Releases
 
 **v0.1: prove the idea**
-- [ ] Mandatory settings, rules version 1, `--root`, `--dry-run`
+- [ ] Mandatory settings, rules version 1, `--names`, `--root`, `--dry-run`
 - [ ] `glob:`, `stdin0`, `env:`
 - [ ] 10 commands tested on Ubuntu, Alpine and macOS
 - [ ] README with the attacks from section 3 and the limits from section 8
@@ -384,6 +409,19 @@ invalid UTF-8, terminal codes and very long names.
 | Every name bad, `skip` | 125, nothing runs |
 | `--log quiet`, `stderr`, `syslog` | Message only in the chosen place |
 | Newline or terminal code in a logged name | Escaped, one log line |
+
+**Name filter**
+
+| Name | `any` | `text` | `portable` |
+|---|---|---|---|
+| `photo-1.jpg` | Good | Good | Good |
+| `árvíztűrő fotó.jpg` | Good | Good | Bad |
+| `a;id`, `$(id)` | Good | Good | Bad |
+| Contains a newline or terminal code | Good | Bad | Bad |
+| Contains a text-direction control | Good | Bad | Bad |
+| Invalid UTF-8 | Good | Bad | Bad |
+| `--checkpoint=1` | Good | Good | Bad, because of `=` |
+| `-rf` | Good, gets `./` | Good, gets `./` | Good, gets `./` |
 
 **Blocking**
 
