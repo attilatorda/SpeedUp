@@ -49,7 +49,7 @@ cases in section 4 as proof.
 | Command | Package | CVEs | First | Latest | In scripts |
 |---|---|---|---|---|---|
 | `tar` | tar | 17 | 1997 [a] | 2026-08-03 | 0.2% |
-| `rsync` | rsync | 72 | 2003-12-15 | 2026-11-03 | 0.2% |
+| `rsync` | rsync | 70 | 2003-12-15 | 2026-11-03 | 0.2% |
 | `zip` | zip | 3 | 2005-03-01 | 2026-11-17 | 0.1% |
 | `unzip` | unzip | 19 | 2001-07-12 [a] | 2022-08-24 | 0% |
 | `gzip` | gzip | 16 | 1999-12-31 | 2026-06-29 | 0.2% |
@@ -79,7 +79,7 @@ which looks like a placeholder.
 **Notes**
 
 - **rsync** has 45 entries published in 2026, including four that look like
-  duplicates. The 72 above leaves those out, but includes four inherited from
+  duplicates. The 70 above leaves those out, but includes four inherited from
   zlib.
 - **Rust coreutils** (uutils) is a separate rewrite with its own CVEs, published
   2026-04-22. They include entries for `rm`, `cp`, `mv`, `ln`, `chmod`, `chown`,
