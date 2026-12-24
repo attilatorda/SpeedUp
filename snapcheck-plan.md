@@ -1,6 +1,7 @@
 # snapcheck: stop ransomware from destroying your backups
 
-Status: plan, not started. Build after `safearg`. Working name, not yet checked
+Status: plan, not started. Separate from [ransomtest](ransomtest-plan.md), which
+tests a suspicious program. Working name, not yet checked
 for availability. Written 2026-12-24.
 
 > **Before you delete old backups, check that the new one is not ruined.**
@@ -21,7 +22,7 @@ STOP: 1,204 of 1,310 changed files no longer match their file type
   docs/budget.xlsx         was ZIP/Office, now unknown data
 ```
 
-## Why this replaces the encryption scanner
+## Why it does not search for encryption code
 
 The first idea searched programs for encryption code. That needs heavy research,
 and ordinary programs contain encryption too. `snapcheck` looks at the **damage**
