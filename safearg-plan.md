@@ -1,5 +1,8 @@
 # safearg: implementation and test plan
 
+> **Replaced by [safearg-plan-v2.md](safearg-plan-v2.md)**, which adds mandatory
+> settings and a command risk report.
+
 > **Filenames are never options, and options only come from your list.**
 
 `safearg` runs a command with untrusted filenames. What the admin types is the
