@@ -7,6 +7,7 @@ Data collected on 2026-12-24. Replaces `safearg-plan.md`.
 **What changed from the first plan**
 
 - Four settings are now mandatory in every call (section 7).
+- `safearg scan` and `safearg fix` check existing scripts (section 8).
 - An optional filter limits which characters filenames may contain (section 7).
 - A bad filename can stop the job or be skipped; the caller must say which.
 - The first commands to support were chosen from the evidence below.
@@ -324,9 +325,42 @@ safearg SETTINGS [--names LEVEL] [--root DIR] [--dry-run] NAME=SOURCE... -- COMM
 A command can return 123-127 itself, so callers that need certainty should also
 read the log.
 
+### Checking existing scripts
+
+Two subcommands help people adopt `safearg` in scripts they already have. They
+read scripts but never run them.
+
+| Command | What it does | Version |
+|---|---|---|
+| `safearg scan PATH...` | Lists risky lines and says why. Changes nothing | 0.2 |
+| `safearg fix PATH...` | Shows suggested changes as a diff. Changes nothing | 0.3 |
+| `safearg fix --write PATH...` | Applies the changes and keeps a backup of each file | 0.3 |
+
+```
+$ safearg scan /opt/scripts
+/opt/scripts/backup.sh:12: risky: tar czf /backups/uploads.tgz *
+  A filename starting with "-" can become a tar option and run code.
+```
+
+- `scan` looks for supported commands given a bare `*` or an unquoted variable,
+  and for `ls` or `find` output piped to `xargs` without zero-byte separators.
+- `fix` rewrites only simple patterns it fully understands. It reports everything
+  else for a person to check, because a wrong rewrite could quietly break a
+  working script.
+- `fix` needs `--on-bad`, `--log` and `--exit` from the user, and writes them into
+  each new `safearg` call. It never chooses them itself.
+- `--write` keeps the file's owner and permissions, and does not follow symlinks.
+- Use an existing shell parser. If a file cannot be parsed, report it and leave it
+  alone. This parser is never used when `safearg` runs a command.
+- `scan` exits with 0 if it finds nothing, 1 if it finds risky lines and 125 on an
+  error, so it can be used in CI.
+- A clean scan does not prove that a script is safe.
+- To run a program that is itself called `scan` or `fix`, put it after `--` as
+  usual. Only the first word after `safearg` is read as a subcommand.
+
 ### Out of scope
 
-- Windows, and parsing shell syntax.
+- Windows, and parsing shell syntax when running a command.
 - Making the command itself safe: `sh {file}` still runs the script.
 - Text pasted into the shell line that calls `safearg`.
 - Bugs inside the command, which includes most CVEs in section 2.
@@ -362,12 +396,15 @@ people have them.
 
 **v0.2: options and all 22 commands**
 - [ ] `choice:`, `--batch` for long lists, `--supports` as JSON
+- [ ] `safearg scan`
 - [ ] FreeBSD and Rust coreutils tests
 
-*Done when* no caller-supplied text can reach the command through `choice:`.
+*Done when* no caller-supplied text can reach the command through `choice:`, and
+`scan` has been checked by hand against a set of real scripts.
 
 **v0.3: output files and small devices**
 - [ ] `new:`, 40 commands, OpenBSD tests
+- [ ] `safearg fix`, only if `scan` proved accurate in v0.2
 - [ ] ARM and MIPS builds tested on OpenWrt, Homebrew and Linux packages
 
 *Done when* the commands present on an OpenWrt device pass their tests.
@@ -433,6 +470,23 @@ invalid UTF-8, terminal codes and very long names.
 | `env:` value that is a symlink leading outside `--root` | 125 |
 | Unknown `choice:` key, or a raw option such as `-R` | 125 |
 | Executable text file with no `#!` line | 126, no shell started |
+
+**Scan and fix**
+
+| Case | Expected |
+|---|---|
+| Known risky lines | Each one reported, with the right line number |
+| Safe lines, such as `tar czf x.tgz ./*` | Not reported |
+| Risky text inside a comment or quoted string | Not reported |
+| Loops, functions, here-documents, `eval` | Never rewritten; reported if risky |
+| `fix` without `--write` | No file changes |
+| `fix --write` | Backup matches the original; owner and permissions kept |
+| `fix --write` run twice | The second run changes nothing |
+| File that cannot be parsed | Reported and unchanged |
+
+Also run each original and fixed script on ordinary files and compare the results,
+then on the hostile names and check that the attack fails. Measure false alarms
+and missed lines on real scripts, and publish both numbers.
 
 **Systems:** Ubuntu, Alpine and macOS on every change. FreeBSD and Rust coreutils
 from v0.2, OpenBSD and OpenWrt from v0.3, nightly and before each release.
