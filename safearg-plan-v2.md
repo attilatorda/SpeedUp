@@ -7,6 +7,8 @@ Data collected on 2026-12-24. Replaces `safearg-plan.md`.
 **What changed from the first plan**
 
 - Four settings are now mandatory in every call (section 7).
+- `--each` and `--where` replace simple loops (section 8).
+- A new section compares `safearg` with similar tools (section 12).
 - `safearg scan` and `safearg fix` check existing scripts (section 8).
 - An optional filter limits which characters filenames may contain (section 7).
 - A bad filename can stop the job or be skipped; the caller must say which.
@@ -279,7 +281,7 @@ CVE-2026-130335. It does not make those commands safe in general.
 ### Placeholders
 
 ```
-safearg SETTINGS [--names LEVEL] [--root DIR] [--dry-run] NAME=SOURCE... -- COMMAND [ARG | {NAME}]...
+safearg SETTINGS [OPTION]... NAME=SOURCE... -- COMMAND [ARG | {NAME}]...
 ```
 
 | Source | Meaning | Version |
@@ -311,12 +313,14 @@ safearg SETTINGS [--names LEVEL] [--root DIR] [--dry-run] NAME=SOURCE... -- COMM
   which can fall back to `/bin/sh`.
 - Handle names as raw bytes, and escape control characters in messages.
 - With `stdin0`, give the command `/dev/null` as its stdin.
-- With `--exit strict`, stay running after a skip so the exit code can be changed.
+- With `--exit strict` or `--each`, stay running so the exit code can be set. If
+  names were skipped and a run also failed, report the failure.
 - If the argument list is too long, fail before running anything.
 
 | Exit code | Meaning |
 |---|---|
 | 123 | Command succeeded, but names were skipped (`--exit strict`) |
+| 124 | At least one run failed (`--each --on-fail continue`) |
 | 125 | `safearg` blocked the call or had an error |
 | 126 | Command found but could not be started |
 | 127 | Command not found |
@@ -324,6 +328,48 @@ safearg SETTINGS [--names LEVEL] [--root DIR] [--dry-run] NAME=SOURCE... -- COMM
 
 A command can return 123-127 itself, so callers that need certainty should also
 read the log.
+
+### Replacing loops
+
+Two options cover the most common script loop: pick some files, then run a command
+on each one.
+
+```bash
+# Common, but breaks on spaces and lets a filename become an option
+for f in $(find . -name '*.log' -size +100M -mtime +30); do gzip $f; done
+
+# Similar job in the current folder, without the loop
+safearg --rules 1 --on-bad skip --log stderr --exit strict \
+  --where 'size > 100M and age > 30d' --each --on-fail continue \
+  'files=glob:*.log' -- gzip {files}
+```
+
+**`--each` (v0.2)** runs the command once per file.
+
+- It needs `--on-fail stop` or `--on-fail continue`, which says what happens when
+  one run fails. Like the mandatory settings, it has no default.
+- With `stop`, the failing command's exit code is returned. With `continue`, the
+  result is 124 if any run failed.
+- Runs happen one at a time, in sorted order.
+- Only one placeholder may hold several files, and `--batch` cannot be combined
+  with it.
+
+**`--where` (v0.3)** keeps only the files that match a query.
+
+| Part | Allowed |
+|---|---|
+| Fields | `name`, `size`, `age` (since last change), `type`, `owner` |
+| Comparisons | `=` `!=` `<` `>` `<=` `>=`, and `like` for name patterns |
+| Joining | `and`, `or`, `not`, brackets |
+
+- The query only filters. It cannot run code, read file contents or use variables.
+- The list is fixed before the first run, and `--dry-run` shows it.
+- A symlink is judged as a link, not by the file it points to.
+- If no file matches, that is an error, as with any empty list.
+- A file can still change between the check and its run.
+
+There will be no nesting, no `if` and no user variables. Anyone who needs more
+should use a real programming language.
 
 ### Checking existing scripts
 
@@ -397,6 +443,7 @@ people have them.
 **v0.2: options and all 22 commands**
 - [ ] `choice:`, `--batch` for long lists, `--supports` as JSON
 - [ ] `safearg scan`
+- [ ] `--each` and `--on-fail`
 - [ ] FreeBSD and Rust coreutils tests
 
 *Done when* no caller-supplied text can reach the command through `choice:`, and
@@ -405,6 +452,7 @@ people have them.
 **v0.3: output files and small devices**
 - [ ] `new:`, 40 commands, OpenBSD tests
 - [ ] `safearg fix`, only if `scan` proved accurate in v0.2
+- [ ] `--where`
 - [ ] ARM and MIPS builds tested on OpenWrt, Homebrew and Linux packages
 
 *Done when* the commands present on an OpenWrt device pass their tests.
@@ -471,6 +519,20 @@ invalid UTF-8, terminal codes and very long names.
 | Unknown `choice:` key, or a raw option such as `-R` | 125 |
 | Executable text file with no `#!` line | 126, no shell started |
 
+**Each and where**
+
+| Case | Expected |
+|---|---|
+| `--each` without `--on-fail` | 125, nothing runs |
+| Three files, the second run fails, `stop` | Two runs, failing command's code |
+| Same, `continue` | Three runs, 124 |
+| `--each` with two multi-file placeholders, or with `--batch` | 125, nothing runs |
+| Hostile names with `--each` | One argument per run, never an option |
+| Unknown field, bad unit or broken query | 125, nothing runs |
+| Shell text in a query, such as `name = '$(id)'` | Compared as plain text |
+| Sizes and ages exactly on the limit | Follow the comparison exactly |
+| No file matches | 125, nothing runs |
+
 **Scan and fix**
 
 | Case | Expected |
@@ -491,7 +553,32 @@ and missed lines on real scripts, and publish both numbers.
 **Systems:** Ubuntu, Alpine and macOS on every change. FreeBSD and Rust coreutils
 from v0.2, OpenBSD and OpenWrt from v0.3, nightly and before each release.
 
-## 12. Open questions
+## 12. Similar tools
+
+Parts of this idea already exist. We found no tool that combines them, but this was
+a short search, not a full survey.
+
+| Tool | What it does | Difference from `safearg` |
+|---|---|---|
+| `--` and `./*` | Stop names from being read as options | Built in and free, but easy to forget, and not every command accepts `--` |
+| `find -exec`, `xargs -0` | Run a command on many files | Handle spaces and newlines; option safety depends on how they are written |
+| GNU Parallel | Runs jobs from a list, many at once | Focused on speed; it builds commands for a shell |
+| [fselect](https://github.com/jhspetersson/fselect) | Finds files with SQL-like queries | Very close to `--where`, with many more fields, but focused on finding files |
+| [Nushell](https://www.nushell.sh/commands/docs/where.html), PowerShell | Shells with LINQ-like filters and loops | Powerful, but scripts must move to a new shell |
+| [ShellCheck](https://www.shellcheck.net) | Finds risky shell code | Close to `scan`, with far more rules. Gives no protection while running |
+| [Shellharden](https://github.com/anordal/shellharden) | Rewrites scripts with safer quoting | Close to `fix`. Quoting alone does not stop a name from becoming an option |
+| `sudo` rules, `rbash` | Limit which commands may run | Control who runs what, not what a filename can do |
+
+**What to do about it**
+
+- Test ShellCheck and Shellharden on the same scripts before building `scan` and
+  `fix`. If they already catch these problems, contribute to them or build on them.
+- Compare `--where` with fselect before building it. Users can already pipe
+  another tool's list into `stdin0`, so `--where` must be clearly easier.
+- Name these tools in the README. It is honest, and it shows what is new:
+  filename protection while the command runs, in scripts people already have.
+
+## 13. Open questions
 
 - Should `safearg` accept names inside an archive, which was the Evince case?
 - Four mandatory settings are long to type by hand. Is a short preset worth it,
@@ -500,13 +587,16 @@ from v0.2, OpenBSD and OpenWrt from v0.3, nightly and before each release.
 - The name was unused on crates.io, npm and PyPI on 2026-12-23. Homebrew, Linux
   packages and trademarks were not checked.
 
-## 13. Sources and method
+## 14. Sources and method
 
 - CVEs: [OSV](https://osv.dev) Debian export, cross-checked with the
   [Debian security tracker](https://security-tracker.debian.org/tracker/) and
   [NVD](https://nvd.nist.gov). Where the two Debian sources differ, the tracker
   also lists entries that do not affect Debian; section 2 leaves those out.
 - Exploitation: [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog).
+- Similar tools: project pages found by web search, plus general knowledge for
+  GNU Parallel, PowerShell, `sudo`, `rbash` and the standard tools. None were
+  tested here.
 - Usage: [Debian popcon](https://popcon.debian.org),
   [Homebrew analytics](https://formulae.brew.sh/analytics/), and our own scan of
   3,000 sampled packages. 641 were not read, because of failed downloads or the
