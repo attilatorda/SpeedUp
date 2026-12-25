@@ -7,6 +7,7 @@ Data collected on 2026-12-24. Replaces `safearg-plan.md`.
 **What changed from the first plan**
 
 - Four settings are now mandatory in every call (section 7).
+- Names can be passed at the end of the line, after `--data` (section 8).
 - `--each` and `--where` replace simple loops (section 8).
 - A new section compares `safearg` with similar tools (section 12).
 - `safearg scan` and `safearg fix` check existing scripts (section 8).
@@ -267,7 +268,7 @@ This adds a second layer where `./` does not help. `text` blocks the multi-line
 names behind CVE-2022-1271, and `portable` also blocks shell characters, as in
 CVE-2026-130335. It does not make those commands safe in general.
 
-- It checks every part of an `env:` or `stdin0` path, and the parts of a path
+- It checks every part of an `env:`, `stdin0` or `args` path, and the parts of a path
   that a `glob:` pattern filled in. Text typed by the admin is not checked.
 - `text` allows accents, other alphabets, emoji and spaces. Some emoji and
   scripts need invisible joining characters, so the exact list must be tested
@@ -281,7 +282,7 @@ CVE-2026-130335. It does not make those commands safe in general.
 ### Placeholders
 
 ```
-safearg SETTINGS [OPTION]... NAME=SOURCE... -- COMMAND [ARG | {NAME}]...
+safearg SETTINGS [OPTION]... NAME=SOURCE... -- COMMAND [ARG | {NAME}]... [--data VALUE...]
 ```
 
 | Source | Meaning | Version |
@@ -289,8 +290,32 @@ safearg SETTINGS [OPTION]... NAME=SOURCE... -- COMMAND [ARG | {NAME}]...
 | `glob:PATTERN` | Files matching a pattern typed by the admin | 0.1 |
 | `stdin0` | Filenames from stdin, separated by zero bytes | 0.1 |
 | `env:VAR` | One existing file, named in an environment variable | 0.1 |
+| `args` | Existing files, listed after `--data` at the end of the line | 0.1 |
 | `choice:VAR:key=ARG,...` | One argument from the admin's list, selected by key | 0.2 |
 | `new:VAR` | One path that may not exist yet, for output files | 0.3 |
+
+### How names reach safearg
+
+`safearg` must not become a victim itself. Untrusted names should not be on its
+command line at all: use `glob:`, `stdin0` or `env:`. If a script already has them in
+a list, they go last, after a fixed marker:
+
+```bash
+safearg SETTINGS 'files=args' -- rm {files} --data "$@"
+```
+
+- Everything after the first `--data` is a filename, even `--log`, `--` or another
+  `--data`. Nothing after it can change a setting or the command.
+- The marker has this meaning only when a placeholder uses `args`. Only one may.
+  A command that needs its own `--data` option must use another source.
+- A missing marker or an empty list is an error.
+- `"$@"` needs its quotes, or the shell splits names that contain spaces.
+- The marker must be typed by the admin. If it is forgotten, a hostile list could
+  supply its own `--data`, and the names before it would be read as part of the
+  command. `safearg` cannot detect this, so `scan` should.
+- Placing names last does not stop shell injection. If a program pastes untrusted
+  text into a shell command, the shell acts on it before `safearg` starts. Programs
+  should start `safearg` directly with a list of arguments.
 
 ### Rules version 1
 
@@ -300,7 +325,7 @@ safearg SETTINGS [OPTION]... NAME=SOURCE... -- COMMAND [ARG | {NAME}]...
 3. A placeholder must be a whole argument after the command name.
 4. Undeclared, duplicate and unused placeholders are errors. `{{print}}` passes a
    literal `{print}`.
-5. Paths from `env:` and `stdin0` must resolve, symlinks included, to somewhere
+5. Paths from `env:`, `stdin0` and `args` must resolve, symlinks included, to somewhere
    inside `--root` (default: the current folder). Otherwise the name is bad.
 6. An empty name, a missing file or a name that fails `--names` is a bad name. No matches or an unset variable
    is an error.
@@ -389,7 +414,8 @@ $ safearg scan /opt/scripts
 ```
 
 - `scan` looks for supported commands given a bare `*` or an unquoted variable,
-  and for `ls` or `find` output piped to `xargs` without zero-byte separators.
+  for `ls` or `find` output piped to `xargs` without zero-byte separators, and for
+  `safearg` calls that use `args` without a typed `--data`.
 - `fix` rewrites only simple patterns it fully understands. It reports everything
   else for a person to check, because a wrong rewrite could quietly break a
   working script.
@@ -432,7 +458,7 @@ Other commands still run, but the project makes no claim about them. Keep `env`,
 
 **v0.1: prove the idea**
 - [ ] Mandatory settings, rules version 1, `--names`, `--root`, `--dry-run`
-- [ ] `glob:`, `stdin0`, `env:`
+- [ ] `glob:`, `stdin0`, `env:`, `args`
 - [ ] 10 commands tested on Ubuntu, Alpine and macOS
 - [ ] README with the attacks from section 3 and the limits from section 8
 
@@ -518,6 +544,16 @@ invalid UTF-8, terminal codes and very long names.
 | `env:` value that is a symlink leading outside `--root` | 125 |
 | Unknown `choice:` key, or a raw option such as `-R` | 125 |
 | Executable text file with no `#!` line | 126, no shell started |
+
+**Names after `--data`**
+
+| Case | Expected |
+|---|---|
+| Files named `--log`, `--on-bad`, `--` or `--data` after the marker | Used as filenames; settings and command unchanged |
+| `args` without `--data`, or with no names after it | 125, nothing runs |
+| Two placeholders using `args` | 125, nothing runs |
+| `--data` in a command when no placeholder uses `args` | Passed to the command unchanged |
+| Name outside `--root` | Bad name |
 
 **Each and where**
 
